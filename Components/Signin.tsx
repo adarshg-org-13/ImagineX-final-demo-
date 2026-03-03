@@ -1,23 +1,22 @@
-'use client';
+import React, { useState } from 'react';
 
-import { useState } from 'react';
-import { useRouter } from 'next/navigation';
+interface SigninProps {
+  onLogin: () => void;
+}
 
-export default function SignIn() {
-  const router = useRouter();
+export default function SignIn({ onLogin }: SigninProps) {
   const [isLogin, setIsLogin] = useState(true);
   const [isDarkTheme, setIsDarkTheme] = useState(true);
 
   const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
-    // Set sign-in status
-    localStorage.setItem('imaginex_signed_in', 'true');
-    router.push('/');
+    // Call the parent onLogin handler
+    onLogin();
   };
 
   return (
     <div 
-      className="min-h-screen flex flex-col items-center justify-center p-4 relative overflow-hidden"
+      className="min-h-screen flex flex-col items-center justify-center p-4 relative overflow-hidden w-full"
       style={{
         backgroundImage: isDarkTheme 
           ? 'linear-gradient(135deg, #1a3a1a 0%, #2d5a2d 50%, #1a3a1a 100%)'
@@ -25,7 +24,7 @@ export default function SignIn() {
       }}
     >
       {/* Background Pattern */}
-      <div className="absolute inset-0 opacity-10">
+      <div className="absolute inset-0 opacity-10 pointer-events-none">
         <div className="absolute inset-0" style={{
           backgroundImage: 'radial-gradient(circle at 20px 20px, rgba(255,255,255,0.2) 1px, transparent 0)',
           backgroundSize: '40px 40px'
@@ -33,10 +32,10 @@ export default function SignIn() {
       </div>
 
       {/* ImagineX Logo/Text - Top Left */}
-      <div className="absolute top-4 left-1/15 transform -translate-x-1/2 z-20">
+      <div className="absolute top-4 left-4 md:left-8 z-20">
         <h1 className="text-4xl font-bold tracking-tight">
-          <span className={isDarkTheme ? 'text-white' : 'text-white'}>Imagine</span>
-          <span className={isDarkTheme ? 'text-green-500' : 'text-green-600'}>X</span>
+          <span className={isDarkTheme ? 'text-white' : 'text-white'}></span>
+          <span className={isDarkTheme ? 'text-green-500' : 'text-green-600'}></span>
         </h1>
       </div>
 
@@ -264,14 +263,6 @@ export default function SignIn() {
           )}
         </div>
       </div>
-
-      <style jsx global>{`
-        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
-        
-        body {
-          font-family: 'Inter', sans-serif;
-        }
-      `}</style>
     </div>
   );
 }

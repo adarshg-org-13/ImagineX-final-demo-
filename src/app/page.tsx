@@ -1,312 +1,462 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
-import { useRouter } from 'next/navigation';
+import React, { useState, useEffect, useRef } from 'react';
+import Sidebar from '../../Components/Sidebar';
+import SignIn from '../../Components/Signin';
+import Topbar from '../../Components/Topbar';
+import Settings from '../../Components/Settings';
+import PromptCard from '../../Components/PromptCard';
 
-type ModelType = 'fast' | 'extended' | 'pro';
-type Theme = 'light' | 'dark';
-
-interface ChatItem {
+type Message = {
   id: string;
-  title: string;
-}
+  role: 'user' | 'assistant';
+  content: string;
+  attachments?: string[];
+  model?: string;
+  isImage?: boolean;
+};
 
-export default function ImagineX() {
-  const router = useRouter();
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+type ModelType = 'basic' | 'advanced' | 'pro';
+
+export default function Page() {
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [activeTab, setActiveTab] = useState('dashboard');
+  const [isLoading, setIsLoading] = useState(true);
   
-  // App States
-  const [mounted, setMounted] = useState(false);
-  const [theme, setTheme] = useState<Theme>('dark');
-  const [prompt, setPrompt] = useState('');
+  // App State
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
-  const [activeChatId, setActiveChatId] = useState('1');
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   
-  // UI Popups
-  const [showUserMenu, setShowUserMenu] = useState(false);
-  const [showUploadPopup, setShowUploadPopup] = useState(false);
-  const [showModelPopup, setShowModelPopup] = useState(false);
-  
-  // Logic States
-  const [selectedModel, setSelectedModel] = useState<ModelType>('fast');
-  const [submittedPrompt, setSubmittedPrompt] = useState<string | null>(null);
+  // Theme State
+  const [isDark, setIsDark] = useState(false);
 
-  // Initial History (Matching the highlight style you requested)
-  const [history] = useState<ChatItem[]>([
-    { id: '1', title: 'Sign-in to Prompt Page Transformation' },
-    { id: '2', title: 'Stopping Localhost Processes in Ter...' },
-    { id: '3', title: 'Motion Problem: Distance Calculation' },
-    { id: '4', title: 'make a logo consisting of black and ...' },
-    { id: '5', title: 'Using OpenRouter with VS Code Exte...' },
-  ]);
-
+  // Initialize theme
   useEffect(() => {
-    setMounted(true);
+    // Check localStorage or system preference
+    const savedTheme = localStorage.getItem('theme');
+    const systemPrefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+    
+    if (savedTheme === 'dark' || (!savedTheme && systemPrefersDark)) {
+      setIsDark(true);
+      document.documentElement.classList.add('dark');
+    } else {
+      setIsDark(false);
+      document.documentElement.classList.remove('dark');
+    }
   }, []);
 
-  // Auto-expand prompt bar height
-  useEffect(() => {
-    if (textareaRef.current) {
-      textareaRef.current.style.height = 'auto';
-      textareaRef.current.style.height = `${textareaRef.current.scrollHeight}px`;
+  const toggleTheme = () => {
+    const newIsDark = !isDark;
+    setIsDark(newIsDark);
+    
+    if (newIsDark) {
+      document.documentElement.classList.add('dark');
+      localStorage.setItem('theme', 'dark');
+    } else {
+      document.documentElement.classList.remove('dark');
+      localStorage.setItem('theme', 'light');
     }
-  }, [prompt]);
+  };
+  
+  // Settings State
+  const [systemPrompt, setSystemPrompt] = useState('');
+  const [temperature, setTemperature] = useState(0.7);
 
-  const handleSend = () => {
-    if (!prompt.trim()) return;
-    setSubmittedPrompt(prompt);
-    setPrompt('');
-    setShowUploadPopup(false);
-    setShowModelPopup(false);
+  // Chat State
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [history, setHistory] = useState<string[]>([]);
+  const [inputValue, setInputValue] = useState('');
+  const [selectedModel, setSelectedModel] = useState<ModelType>('basic');
+  const [isPremium, setIsPremium] = useState(false);
+  const [attachments, setAttachments] = useState<string[]>([]);
+  const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [currentChatId, setCurrentChatId] = useState<string | null>(null);
+  
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  // Check auth on mount
+  useEffect(() => {
+    const signedIn = localStorage.getItem('imaginex_signed_in');
+    if (signedIn === 'true') {
+      setIsAuthenticated(true);
+    }
+    
+    // Load history from local storage if available
+    const savedHistory = localStorage.getItem('imaginex_history');
+    if (savedHistory) {
+      setHistory(JSON.parse(savedHistory));
+    }
+
+    setIsLoading(false);
+  }, []);
+
+  // Auto-scroll to bottom
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages, isGenerating]);
+
+  const handleLogin = () => {
+    localStorage.setItem('imaginex_signed_in', 'true');
+    setIsAuthenticated(true);
   };
 
-  if (!mounted) return null;
+  const handleLogout = () => {
+    localStorage.removeItem('imaginex_signed_in');
+    setIsAuthenticated(false);
+    setMessages([]);
+  };
 
-  // Theme Variables
-  const isDark = theme === 'dark';
-  const bgColor = isDark ? 'bg-[#0a0a0a]' : 'bg-[#ffffff]';
-  const sidebarColor = isDark ? 'bg-[#0f0f0f]' : 'bg-[#f0f2f5]';
-  const textColor = isDark ? 'text-[#e3e3e3]' : 'text-[#1f1f1f]';
-  const borderColor = isDark ? 'border-white/5' : 'border-black/5';
-  const cardBg = isDark ? 'bg-[#1a1a1a]' : 'bg-[#f9f9f9]';
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (files && files[0]) {
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        if (event.target?.result) {
+          setAttachments(prev => [...prev, event.target!.result as string]);
+        }
+      };
+      reader.readAsDataURL(files[0]);
+    }
+  };
+
+  const handleSendMessage = () => {
+    if ((!inputValue.trim() && attachments.length === 0) || isGenerating) return;
+
+    // Handle History: Only add if it's a new chat session
+    if (inputValue.trim() && !currentChatId) {
+      const newChatId = Date.now().toString();
+      setCurrentChatId(newChatId);
+      
+      // Add truncated title to history
+      const title = inputValue.trim().length > 30 
+        ? inputValue.trim().substring(0, 30) + '...' 
+        : inputValue.trim();
+        
+      const newHistory = [title, ...history].slice(0, 10); // Keep last 10
+      setHistory(newHistory);
+      localStorage.setItem('imaginex_history', JSON.stringify(newHistory));
+    }
+
+    const newMessage: Message = {
+      id: Date.now().toString(),
+      role: 'user',
+      content: inputValue,
+      attachments: [...attachments],
+      model: selectedModel
+    };
+
+    setMessages(prev => [...prev, newMessage]);
+    setInputValue('');
+    setAttachments([]);
+    setIsGenerating(true);
+
+    // Mock AI Image Generation Response
+    setTimeout(() => {
+      const responseMessage: Message = {
+        id: (Date.now() + 1).toString(),
+        role: 'assistant',
+        content: `Here is the generated image based on your prompt: "${newMessage.content}"`,
+        model: selectedModel,
+        isImage: true,
+        attachments: [`https://picsum.photos/seed/${encodeURIComponent(newMessage.content)}/800/600`]
+      };
+      setMessages(prev => [...prev, responseMessage]);
+      setIsGenerating(false);
+    }, 2000);
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      handleSendMessage();
+    }
+  };
+
+  const handleNewChat = () => {
+    setMessages([]);
+    setInputValue('');
+    setAttachments([]);
+    setIsGenerating(false);
+    setCurrentChatId(null); // Reset chat session
+  };
+
+  const handleDownload = (url: string) => {
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `imaginex-${Date.now()}.jpg`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  if (isLoading) {
+    return <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-[#09090b] text-gray-900 dark:text-white">Loading...</div>;
+  }
+
+  if (!isAuthenticated) {
+    return <SignIn onLogin={handleLogin} />;
+  }
 
   return (
-    <div className={`flex h-screen w-full ${bgColor} ${textColor} overflow-hidden transition-colors duration-300`}>
+    <div className="flex h-[100dvh] bg-white dark:bg-[#09090b] font-sans text-gray-900 dark:text-zinc-100 overflow-hidden transition-colors duration-300">
+      <Sidebar 
+        onLogout={handleLogout} 
+        activeTab={activeTab} 
+        onTabChange={(tab) => {
+          if (tab === 'settings') setIsSettingsOpen(true);
+          else setActiveTab(tab);
+        }}
+        isOpen={isSidebarOpen}
+        onNewChat={handleNewChat}
+        history={history}
+      />
       
-      {/* Sidebar */}
-      <aside 
-        className={`${
-          isSidebarOpen ? 'w-72' : 'w-0'
-        } transition-all duration-300 ${sidebarColor} border-r ${borderColor} flex flex-col z-30 relative overflow-hidden`}
-      >
-        <div className="flex flex-col h-full min-w-[288px] p-4">
-          <div className="flex items-center justify-between mb-6 px-2">
-            <h1 className="text-2xl font-bold tracking-tight">
-              <span className={isDark ? 'text-white' : 'text-black'}>Imagine</span>
-              <span className="text-green-500">X</span>
-            </h1>
-          </div>
-          
-          <button 
-            onClick={() => setSubmittedPrompt(null)}
-            className={`w-full flex items-center gap-3 px-4 py-3 rounded-full ${isDark ? 'bg-[#1a1a1a] hover:bg-[#252525]' : 'bg-white hover:bg-gray-100 shadow-sm'} border ${borderColor} transition-all text-sm font-medium`}
-          >
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" /></svg>
-            New Generation
-          </button>
-
-          {/* Clean Highlights for Current Chats */}
-          <div className="flex-1 mt-8 overflow-y-auto space-y-1 custom-scrollbar">
-            <p className="px-4 text-[11px] uppercase tracking-widest text-gray-500 font-bold mb-4">Recent Visions</p>
-            {history.map((chat) => (
-              <button
-                key={chat.id}
-                onClick={() => setActiveChatId(chat.id)}
-                className={`w-[95%] mx-auto text-left px-4 py-2.5 rounded-full text-sm transition-all truncate block ${
-                  activeChatId === chat.id 
-                    ? (isDark ? 'bg-[#1a3a5f] text-blue-200 font-medium' : 'bg-blue-100 text-blue-700 font-medium')
-                    : 'hover:bg-black/5 dark:hover:bg-white/5 text-gray-500 hover:text-current'
-                }`}
-              >
-                {chat.title}
-              </button>
-            ))}
-          </div>
-
-          <div className="mt-auto pt-4 border-t border-white/10 space-y-2">
-            <button 
-              onClick={() => setTheme(isDark ? 'light' : 'dark')}
-              className="w-full flex items-center gap-3 px-4 py-3 rounded-xl hover:bg-black/5 dark:hover:bg-white/5 text-sm transition-colors"
-            >
-              {isDark ? (
-                <><svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364-6.364l-.707.707M6.343 17.657l-.707.707m12.728 0l-.707-.707M6.343 6.343l-.707-.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" /></svg> Light Mode</>
-              ) : (
-                <><svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" /></svg> Dark Mode</>
-              )}
-            </button>
-            <button 
-              onClick={() => router.push('/subscribe')}
-              className="w-full flex items-center gap-3 px-4 py-3 rounded-xl hover:bg-blue-500/10 text-green-600 dark:text-blue-400 transition-all text-sm font-medium"
-            >
-              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z" /></svg>
-              Upgrade to Pro
-            </button>
-          </div>
-        </div>
-      </aside>
-
-      {/* Main Content */}
-      <main className="flex-1 flex flex-col relative z-10">
+      <div className="flex-1 flex flex-col min-w-0 h-full relative">
+        <Topbar 
+          onToggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)}
+          onLogout={handleLogout}
+          onOpenSettings={() => setIsSettingsOpen(true)}
+          isDark={isDark}
+          toggleTheme={toggleTheme}
+        />
         
-        {/* Top Header */}
-        <header className="p-4 flex items-center justify-between">
-          <button onClick={() => setIsSidebarOpen(!isSidebarOpen)} className="p-2.5 hover:bg-black/5 dark:hover:bg-white/10 rounded-full text-gray-500">
-            <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" /></svg>
-          </button>
+        {/* Chat Area */}
+        <main className="flex-1 overflow-y-auto p-4 md:p-8 scroll-smooth">
+          <div className="max-w-3xl mx-auto space-y-6">
+            {messages.length === 0 ? (
+              <div className="text-center mt-20 md:mt-32 space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-700">
+                <h1 className="text-4xl md:text-5xl font-bold tracking-tight">
+                  <span className="text-gray-900 dark:text-white">Imagine</span><span className="text-blue-600 dark:text-green-500">X</span>
+                </h1>
+                <h2 className="text-xl text-gray-500 dark:text-zinc-400 font-medium">Bring your imaginations into reality</h2>
+              </div>
+            ) : (
+              messages.map((msg) => (
+                <div key={msg.id} className={`flex gap-4 ${msg.role === 'user' ? 'justify-end' : 'justify-start'} animate-in fade-in slide-in-from-bottom-2`}>
+                  {msg.role === 'assistant' && (
+                    <div className="w-8 h-8 rounded-lg bg-blue-600 dark:bg-green-600 flex items-center justify-center text-white font-bold shrink-0 mt-1 shadow-md">
+                      I
+                    </div>
+                  )}
+                  
+                  <div className={`max-w-[85%] md:max-w-[75%] space-y-2 ${msg.role === 'user' ? 'items-end flex flex-col' : ''}`}>
+                    {msg.attachments && msg.attachments.length > 0 && (
+                      <div className="flex gap-2 flex-wrap justify-end">
+                        {msg.attachments.map((att, idx) => (
+                          <div key={idx} className="relative group rounded-lg overflow-hidden transition-transform hover:scale-[1.01] duration-300">
+                            <img src={att} alt="attachment" className="h-64 w-auto object-cover shadow-md" />
+                            {msg.isImage && (
+                              <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                                <button 
+                                  onClick={() => handleDownload(att)}
+                                  className="p-2 bg-white/20 backdrop-blur-md rounded-full text-white hover:bg-white/30 transition-all hover:scale-110 active:scale-95"
+                                  title="Download"
+                                >
+                                  <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2}>
+                                    <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                                  </svg>
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {!msg.isImage && (
+                      <div className={`p-4 rounded-2xl shadow-sm ${
+                        msg.role === 'user' 
+                          ? 'bg-gray-100 dark:bg-zinc-800 text-gray-900 dark:text-zinc-100 rounded-tr-sm' 
+                          : 'bg-white dark:bg-[#18181b] border border-gray-100 dark:border-zinc-800 text-gray-800 dark:text-zinc-200 rounded-tl-sm'
+                      }`}>
+                        <p className="whitespace-pre-wrap leading-relaxed">{msg.content}</p>
+                      </div>
+                    )}
+                    {msg.role === 'assistant' && (
+                      <div className="flex items-center gap-2 text-xs text-gray-400 pl-1">
+                        <span>{msg.model === 'pro' ? '⚡ Pro Model' : msg.model === 'advanced' ? '🚀 Advanced' : '✨ Basic'}</span>
+                      </div>
+                    )}
+                  </div>
 
-          <div className="relative">
-            <button 
-              onClick={() => setShowUserMenu(!showUserMenu)}
-              className="w-10 h-10 rounded-full border border-black/10 dark:border-white/10 hover:border-green-500 transition-all overflow-hidden bg-gradient-to-tr from-green-500 to-blue-500 flex items-center justify-center text-black font-bold text-xs"
-            >
-              IX
-            </button>
-            {showUserMenu && (
-              <div className={`absolute right-0 mt-2 w-48 ${cardBg} border ${borderColor} rounded-xl shadow-2xl py-2 z-50`}>
-                <div className="px-4 py-2 border-b border-white/5 mb-1">
-                  <p className="text-[10px] text-gray-500 uppercase font-bold">Account</p>
-                  <p className="text-sm font-medium truncate">User@ImagineX.ai</p>
+                  {msg.role === 'user' && (
+                     <div className="w-8 h-8 rounded-lg bg-gray-200 dark:bg-zinc-800 flex items-center justify-center text-gray-600 dark:text-zinc-400 font-bold shrink-0 mt-1">
+                       U
+                     </div>
+                  )}
                 </div>
-                <button className="w-full text-left px-4 py-2 text-sm hover:bg-black/5 dark:hover:bg-white/5">Settings</button>
-                <button className="w-full text-left px-4 py-2 text-sm text-red-500 hover:bg-red-500/10">Sign Out</button>
+              ))
+            )}
+            {isGenerating && (
+              <div className="flex gap-4 justify-start animate-pulse">
+                <div className="w-8 h-8 rounded-lg bg-blue-600 dark:bg-green-600 flex items-center justify-center text-white font-bold shrink-0 mt-1 opacity-50">I</div>
+                <div className="bg-white dark:bg-[#18181b] border border-gray-100 dark:border-zinc-800 p-4 rounded-2xl rounded-tl-sm shadow-sm">
+                  <div className="flex gap-1">
+                    <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style={{ animationDelay: '0ms' }}></div>
+                    <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style={{ animationDelay: '150ms' }}></div>
+                    <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style={{ animationDelay: '300ms' }}></div>
+                  </div>
+                </div>
               </div>
             )}
+            <div ref={messagesEndRef} className="h-4" />
           </div>
-        </header>
+        </main>
 
-        {/* Dynamic Display Area */}
-        <div className="flex-1 flex flex-col items-center justify-center p-6 pb-40">
-          {submittedPrompt ? (
-            <div className="max-w-3xl w-full animate-in fade-in slide-in-from-bottom-4 duration-500">
-              <div className={`p-8 rounded-[32px] ${cardBg} border ${borderColor} shadow-sm`}>
-                <p className="text-[10px] text-blue-500 uppercase tracking-[0.2em] font-bold mb-4">Prompt Vision</p>
-                <h2 className="text-2xl md:text-4xl font-bold leading-tight">
-                  {submittedPrompt}
-                </h2>
-                <div className="mt-8 flex items-center gap-3 text-xs text-gray-500">
-                  <div className="px-3 py-1 rounded-full bg-blue-500/10 text-blue-600 font-bold uppercase tracking-widest">
-                    {selectedModel} Mode
+        {/* Input Area */}
+        <div className="w-full bg-white dark:bg-[#09090b] border-t border-gray-100 dark:border-zinc-800 p-4 pb-6 pt-4 z-10">
+          <div className="max-w-3xl mx-auto relative">
+            {/* Attachments Preview */}
+            {attachments.length > 0 && (
+              <div className="flex gap-2 mb-3 overflow-x-auto py-2 px-1">
+                {attachments.map((att, idx) => (
+                  <div key={idx} className="relative group">
+                    <img src={att} alt="preview" className="h-16 w-16 rounded-xl object-cover border border-gray-200 dark:border-zinc-700 shadow-sm" />
+                    <button 
+                      onClick={() => setAttachments(prev => prev.filter((_, i) => i !== idx))}
+                      className="absolute -top-2 -right-2 bg-red-500 text-white rounded-full p-1 opacity-0 group-hover:opacity-100 transition-opacity shadow-md hover:scale-110 active:scale-95"
+                    >
+                      <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
+                    </button>
                   </div>
-                  <span>• Rendering High Fidelity Assets</span>
+                ))}
+              </div>
+            )}
+
+            <div className={`
+              relative bg-white dark:bg-[#18181b] border transition-all duration-300 rounded-3xl shadow-xl
+              ${isGenerating ? 'border-gray-200 dark:border-zinc-800 opacity-80' : 'border-gray-200 dark:border-zinc-700 hover:border-blue-300 dark:hover:border-green-600 focus-within:ring-2 focus-within:ring-blue-500/20 dark:focus-within:ring-green-500/20 focus-within:border-blue-500 dark:focus-within:border-green-500'}
+            `}>
+              {/* Model Selector Custom UI */}
+              <div className="absolute top-[-40px] left-0">
+                <div className="relative">
+                  <button 
+                    onClick={() => setIsModelMenuOpen(!isModelMenuOpen)}
+                    className="flex items-center gap-2 px-3 py-1.5 bg-white dark:bg-[#18181b] border border-gray-200 dark:border-zinc-700 rounded-xl text-sm font-medium text-gray-700 dark:text-zinc-200 hover:bg-gray-50 dark:hover:bg-[#27272a] shadow-sm transition-all hover:scale-105 active:scale-95"
+                  >
+                    <span>{selectedModel === 'pro' ? '⚡ Pro Model' : selectedModel === 'advanced' ? '🚀 Advanced' : '✨ Basic Model'}</span>
+                    <svg className={`w-4 h-4 text-gray-400 transition-transform ${isModelMenuOpen ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
+                  </button>
+
+                  {isModelMenuOpen && (
+                    <>
+                      <div className="fixed inset-0 z-10" onClick={() => setIsModelMenuOpen(false)}></div>
+                      <div className="absolute bottom-full left-0 mb-2 w-56 bg-white dark:bg-[#18181b] rounded-xl shadow-xl border border-gray-100 dark:border-zinc-700 z-20 overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+                        <div className="p-1">
+                          <button 
+                            onClick={() => { setSelectedModel('basic'); setIsModelMenuOpen(false); }}
+                            className={`w-full text-left px-3 py-2 rounded-lg text-sm flex items-center gap-2 transition-colors ${selectedModel === 'basic' ? 'bg-blue-50 dark:bg-green-900/20 text-blue-700 dark:text-green-400' : 'text-gray-700 dark:text-zinc-200 hover:bg-gray-50 dark:hover:bg-[#27272a]'}`}
+                          >
+                            <span className="text-lg">✨</span>
+                            <div>
+                              <p className="font-medium">Basic Model</p>
+                              <p className="text-xs opacity-70">Fast & Efficient</p>
+                            </div>
+                          </button>
+                          <button 
+                            onClick={() => { setSelectedModel('advanced'); setIsModelMenuOpen(false); }}
+                            className={`w-full text-left px-3 py-2 rounded-lg text-sm flex items-center gap-2 transition-colors ${selectedModel === 'advanced' ? 'bg-blue-50 dark:bg-green-900/20 text-blue-700 dark:text-green-400' : 'text-gray-700 dark:text-zinc-200 hover:bg-gray-50 dark:hover:bg-[#27272a]'}`}
+                          >
+                            <span className="text-lg">🚀</span>
+                            <div>
+                              <p className="font-medium">Advanced</p>
+                              <p className="text-xs opacity-70">Complex Reasoning</p>
+                            </div>
+                          </button>
+                          <button 
+                            disabled={!isPremium}
+                            onClick={() => { if(isPremium) { setSelectedModel('pro'); setIsModelMenuOpen(false); } }}
+                            className={`w-full text-left px-3 py-2 rounded-lg text-sm flex items-center gap-2 transition-colors ${selectedModel === 'pro' ? 'bg-blue-50 dark:bg-green-900/20 text-blue-700 dark:text-green-400' : 'text-gray-700 dark:text-zinc-200 hover:bg-gray-50 dark:hover:bg-[#27272a]'} ${!isPremium && 'opacity-50 cursor-not-allowed'}`}
+                          >
+                            <span className="text-lg">⚡</span>
+                            <div className="flex-1">
+                              <div className="flex items-center justify-between">
+                                <p className="font-medium">Pro Model</p>
+                                {!isPremium && <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" /></svg>}
+                              </div>
+                              <p className="text-xs opacity-70">Best Performance</p>
+                            </div>
+                          </button>
+                        </div>
+                        {!isPremium && (
+                          <div className="p-2 border-t border-gray-100 dark:border-zinc-700 bg-gray-50 dark:bg-[#27272a]">
+                            <button 
+                              onClick={() => setIsPremium(true)}
+                              className="w-full py-1.5 bg-gradient-to-r from-amber-200 to-yellow-400 text-yellow-900 rounded-lg text-xs font-bold hover:shadow-sm transition-all hover:scale-105 active:scale-95"
+                            >
+                              Upgrade to Pro
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  )}
                 </div>
               </div>
-            </div>
-          ) : (
-            <div className="text-center">
-              <h2 className={`text-5xl font-bold mb-4 ${isDark ? 'bg-clip-text text-transparent bg-gradient-to-b from-white to-gray-600' : 'text-gray-900'}`}>
-                What will you create?
-              </h2>
-              <p className="text-gray-500 max-w-md mx-auto text-lg">
-                Describe your vision and let ImagineX bring it to life.
-              </p>
-            </div>
-          )}
-        </div>
 
-        {/* Auto-Expanding Prompt Container */}
-        <div className="fixed bottom-8 left-0 right-0 px-6 flex justify-center pointer-events-none">
-          <div className={`w-full max-w-4xl transition-all duration-300 pointer-events-auto ${isSidebarOpen ? 'ml-72' : 'ml-0'}`}>
-            <div className={`${cardBg} backdrop-blur-xl border ${borderColor} rounded-[28px] shadow-2xl p-2 focus-within:ring-2 focus-within:ring-green-500/20 transition-all`}>
-              <div className="flex items-end gap-2 px-2 py-1">
-                
-                {/* Upload Button */}
-                <div className="relative mb-1">
-                  <button 
-                    onClick={() => {setShowUploadPopup(!showUploadPopup); setShowModelPopup(false);}}
-                    className={`p-3 rounded-full transition-all ${showUploadPopup ? 'bg-blue-500 text-black' : 'text-gray-400 hover:bg-black/5 dark:hover:bg-white/5'}`}
-                  >
-                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" /></svg>
-                  </button>
-                  {showUploadPopup && (
-                    <div className={`absolute bottom-16 left-0 w-64 p-4 ${cardBg} border ${borderColor} rounded-2xl shadow-2xl`}>
-                      <p className="text-xs font-bold text-gray-500 uppercase mb-3">Add Images</p>
-                      <div className="border-2 border-dashed border-gray-500/20 rounded-xl p-6 text-center hover:border-blue-500 transition-colors cursor-pointer">
-                        <p className="text-xs text-gray-500">Drag reference photos here</p>
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {/* Auto-sizing Textarea with Larger/Bolder text */}
-                <textarea
-                  ref={textareaRef}
-                  rows={1}
-                  value={prompt}
-                  onChange={(e) => setPrompt(e.target.value)}
-                  placeholder="Describe what you want to generate..."
-                  className="flex-1 bg-transparent border-none focus:ring-0 text-current placeholder-gray-500 py-3 px-2 resize-none outline-none text-lg font-semibold leading-normal max-h-[200px]"
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.shiftKey) {
-                      e.preventDefault();
-                      handleSend();
-                    }
-                  }}
+              <div className="flex items-end gap-2 p-3">
+                <input 
+                  type="file" 
+                  ref={fileInputRef}
+                  className="hidden" 
+                  accept="image/*"
+                  onChange={handleFileUpload}
                 />
+                <button 
+                  onClick={() => fileInputRef.current?.click()}
+                  className="p-2.5 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-[#27272a] rounded-xl transition-all shrink-0 hover:scale-110 active:scale-95"
+                  title="Upload image"
+                >
+                  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
+                  </svg>
+                </button>
                 
-                {/* Gemini-Style Model Selector*/}
-                <div className="relative mb-1">
-                  <button 
-                    onClick={() => {setShowModelPopup(!showModelPopup); setShowUploadPopup(false);}}
-                    className={`flex items-center gap-2 px-4 py-2.5 rounded-full transition-all border ${borderColor} ${showModelPopup ? 'bg-blue-500 text-black' : 'text-gray-500 hover:bg-black/5 dark:hover:bg-white/5'}`}
-                  >
-                    <span className="text-xs font-bold uppercase tracking-wider">{selectedModel}</span>
-                    <svg className={`w-4 h-4 transition-transform ${showModelPopup ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
-                  </button>
-                  
-                  {showModelPopup && (
-                    <div className={`absolute bottom-16 right-0 w-72 p-2 ${cardBg} border ${borderColor} rounded-2xl shadow-2xl animate-in fade-in slide-in-from-bottom-2`}>
-                      <p className="px-4 py-3 text-xs font-bold text-gray-500 uppercase border-b border-white/5 mb-1">ImagineX Models</p>
-                      {[
-                        { id: 'fast', label: 'Fast', desc: 'Answers quickly • 10/day', icon: '' },
-                        { id: 'extended', label: 'Extended', desc: 'Solves complex prompts • 5/day', icon: '' },
-                        { id: 'pro', label: 'Pro', desc: 'Advanced 3.1 Pro Engine • Unlimited', icon: '' }
-                      ].map((m) => (
-                        <button 
-                          key={m.id}
-                          onClick={() => {setSelectedModel(m.id as ModelType); setShowModelPopup(false);}}
-                          className={`w-full text-left p-3 rounded-xl transition-all flex items-center justify-between ${selectedModel === m.id ? (isDark ? 'bg-white/5' : 'bg-black/5') : 'hover:bg-black/5 dark:hover:bg-white/5'}`}
-                        >
-                          <div>
-                            <p className="text-sm font-bold flex items-center gap-2">{m.icon} {m.label}</p>
-                            <p className="text-[10px] text-gray-500 font-medium">{m.desc}</p>
-                          </div>
-                          {selectedModel === m.id && <div className="w-5 h-5 bg-blue-500 rounded-full flex items-center justify-center"><svg className="w-3 h-3 text-white" fill="currentColor" viewBox="0 0 20 20"><path d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z"/></svg></div>}
-                        </button>
-                      ))}
-                      <div className="p-2 mt-1 border-t border-white/5">
-                         <button onClick={() => router.push('/subscribe')} className="w-full py-2 text-center text-xs font-bold text-blue-500 hover:bg-blue-500/10 rounded-lg transition-colors">Upgrade to ImagineX Plus</button>
-                      </div>
-                    </div>
-                  )}
-                </div>
+                <textarea
+                  value={inputValue}
+                  onChange={(e) => setInputValue(e.target.value)}
+                  onKeyDown={handleKeyDown}
+                  placeholder="Describe the image you want to generate..."
+                  className="w-full max-h-32 bg-transparent border-none focus:ring-0 resize-none py-2.5 text-gray-800 dark:text-zinc-100 placeholder-gray-400 dark:placeholder-zinc-500"
+                  rows={1}
+                  style={{ minHeight: '44px' }}
+                />
 
-                <button
-                  onClick={handleSend}
-                  disabled={!prompt.trim()}
-                  className={`mb-1 p-3 rounded-full transition-all duration-300 ${
-                    prompt.trim() 
-                      ? 'bg-blue-500 text-black shadow-lg hover:scale-105' 
-                      : (isDark ? 'bg-white/5 text-gray-700' : 'bg-black/5 text-gray-300')
+                <button 
+                  onClick={handleSendMessage}
+                  disabled={(!inputValue.trim() && attachments.length === 0) || isGenerating}
+                  className={`p-2.5 rounded-xl transition-all shrink-0 ${
+                    (inputValue.trim() || attachments.length > 0) && !isGenerating
+                      ? 'bg-blue-600 dark:bg-green-600 text-white shadow-md hover:bg-blue-700 dark:hover:bg-green-700 hover:shadow-lg transform hover:-translate-y-0.5 hover:scale-105 active:scale-95' 
+                      : 'bg-gray-100 dark:bg-zinc-700 text-gray-300 dark:text-zinc-500 cursor-not-allowed'
                   }`}
                 >
-                  <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 5l7 7m0 0l-7 7m7-7H3" /></svg>
+                  {isGenerating ? (
+                    <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                  ) : (
+                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
+                    </svg>
+                  )}
                 </button>
               </div>
             </div>
-            <p className="text-center text-[9px] text-gray-500 mt-4 font-bold">
-              ImagineX is a AI which can make mistakes
+            <p className="text-center text-xs text-gray-400 dark:text-zinc-500 mt-3">
+              ImagineX can make mistakes. Consider checking important information.
             </p>
           </div>
         </div>
-      </main>
+      </div>
 
-      <style jsx global>{`
-        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
-        body { font-family: 'Inter', sans-serif; transition: background-color 0.3s ease; }
-        
-        .custom-scrollbar::-webkit-scrollbar { width: 4px; }
-        .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
-        .custom-scrollbar::-webkit-scrollbar-thumb { 
-          background: rgba(128, 128, 128, 0.2); 
-          border-radius: 10px; 
-        }
-        
-        textarea {
-          scrollbar-width: none;
-          -ms-overflow-style: none;
-        }
-        textarea::-webkit-scrollbar { display: none; }
-      `}</style>
+      <Settings 
+        isOpen={isSettingsOpen} 
+        onClose={() => setIsSettingsOpen(false)}
+        systemPrompt={systemPrompt}
+        onSaveSystemPrompt={setSystemPrompt}
+        temperature={temperature}
+        onSaveTemperature={setTemperature}
+      />
     </div>
   );
 }
